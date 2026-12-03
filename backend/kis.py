@@ -27,7 +27,8 @@ def balance_tr_id() -> str:
 
 # 토큰 발급은 1분당 1회로 제한되고 유효기간이 24시간이라 파일로 캐시한다.
 # (uvicorn --reload 재시작에도 유지되도록 컨테이너 /tmp 사용, 호스트 폴더에는 남기지 않음)
-TOKEN_CACHE = Path("/tmp/kis_token.json")
+# 서버에서는 API 와 수집 CLI 가 별도 프로세스라 KIS_TOKEN_CACHE 로 같은 파일을 가리켜 토큰을 공유한다.
+TOKEN_CACHE = Path(os.environ.get("KIS_TOKEN_CACHE", "/tmp/kis_token.json"))
 
 # 만료 REFRESH_MARGIN 전까지는 캐시 토큰을 그대로 사용하고, 그 이후에만 재발급한다.
 REFRESH_MARGIN = timedelta(minutes=5)

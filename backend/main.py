@@ -7,7 +7,7 @@ from typing import Literal
 
 import pandas as pd
 import psycopg
-from fastapi import Depends, FastAPI, HTTPException, Path, Query
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Path, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, model_validator
@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field, model_validator
 import auth
 import backtest
 import candles
+import collector
 import db
 import kis
 import mission02
@@ -31,7 +32,9 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="KIS Data Mining API", lifespan=lifespan)
 app.include_router(auth.router)
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+# 같은 origin(nginx /api 프록시)으로 서빙하면 CORS 가 필요 없다. 프론트를 따로 배포할 때만 CORS_ORIGINS 에 도메인을 쉼표로 적는다.
+_cors = [o.strip() for o in os.environ.get("CORS_ORIGINS", "*").split(",") if o.strip()]
+app.add_middleware(CORSMiddleware, allow_origins=_cors, allow_methods=["*"], allow_headers=["*"])
 
 
 @app.exception_handler(kis.KISError)
@@ -50,12 +53,10 @@ def kis_order_rejected_handler(request, exc: kis.KISOrderRejected):
 @app.get("/health")
 def health():
     with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
-        version = conn.execute(
-            "SELECT extversion FROM pg_extension WHERE extname = 'timescaledb'"
-        ).fetchone()
+        version = conn.execute("SHOW server_version").fetchone()
     return {
         "status": "ok",
-        "timescaledb": version[0] if version else None,
+        "postgres": version[0],
         "kis_account": f"{os.environ.get('KIS_CANO')}-{os.environ.get('KIS_ACNT_PRDT_CD')}",
         "kis_app_key_loaded": bool(os.environ.get("KIS_APP_KEY")),
     }
@@ -123,6 +124,27 @@ SYMBOL = Path(pattern=r"^\d{6}$", description="종목코드 6자리")
 def YMD():
     """start/end 가 같은 Query 객체를 공유하면 FastAPI 가 마지막 파라미터명으로 덮어써 start 가 end 값을 읽는다 -> 호출마다 새로 만든다."""
     return Query(None, pattern=r"^\d{8}$", description="YYYYMMDD")
+
+
+@app.get("/collection-status")
+def collection_status(limit: int = Query(20, ge=1, le=200)):
+    """장 마감 일일 수집 실행 이력 (최신순): 실행 시각 · 상태 · 갱신 행 수 · 신규 행 수 · 최신 데이터 날짜."""
+    return {"runs": collector.recent_runs(limit)}
+
+
+@app.post("/collection-status/run-now", status_code=202)
+def collection_run_now(background: BackgroundTasks, user: dict = Depends(auth.require_admin)):
+    """수동 즉시 수집 (관리자). 백그라운드로 실행하고 결과는 GET /collection-status 에서 확인한다.
+
+    같은 날 2번 실행해도 rows_new 는 0 이어야 한다 (ON CONFLICT 멱등 업서트)."""
+    with db.connect() as conn:
+        busy = conn.execute(
+            "SELECT 1 FROM collection_status WHERE status = 'running' AND started_at > now() - interval '60 minutes'"
+        ).fetchone()
+    if busy:
+        raise HTTPException(status_code=409, detail="다른 수집이 이미 실행 중입니다.")
+    background.add_task(collector.run_collection, "manual", True)
+    return {"accepted": True, "message": "수집을 시작했습니다. GET /collection-status 로 진행 상태를 확인하세요."}
 
 
 @app.post("/candles/{symbol}/collect")

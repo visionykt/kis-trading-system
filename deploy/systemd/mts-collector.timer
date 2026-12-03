@@ -1,0 +1,12 @@
+[Unit]
+Description=평일 16:00 KST 일일 데이터 수집
+
+[Timer]
+# 정규장 마감(15:30) + 종가 확정 여유(15:40, candles.MARKET_SETTLED) 이후. 서버 타임존과 무관하게 KST 로 해석된다.
+OnCalendar=Mon..Fri *-*-* 16:00:00 Asia/Seoul
+# EC2 가 꺼져 있다 켜지면 놓친 실행을 한 번 보충한다
+Persistent=true
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,15 @@
+[Unit]
+Description=mini_trading_system daily candle collector (장 마감 후 증분 수집)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=@RUN_USER@
+WorkingDirectory=@APP_DIR@/backend
+EnvironmentFile=@APP_DIR@/.env
+ExecStart=@APP_DIR@/.venv/bin/python collector.py --trigger scheduled
+TimeoutStartSec=30min
+Nice=10
+MemoryMax=500M
+NoNewPrivileges=true

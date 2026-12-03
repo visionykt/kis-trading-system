@@ -206,7 +206,8 @@
   </section>
 </main>
 <script>
-const API = location.protocol + "//" + location.hostname + ":8000";
+// 같은 origin 의 /api 로 호출한다 (nginx 가 백엔드로 프록시: EC2 는 deploy/nginx/mts.conf, 로컬 compose 는 deploy/nginx/docker-local.conf)
+const API = "/api";
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const pct = (v, d = 1) => v == null ? "-" : (v >= 0 ? "+" : "") + (v * 100).toLocaleString("ko-KR", {maximumFractionDigits: d, minimumFractionDigits: d}) + "%";
 const sign = v => v == null ? "" : v > 0 ? "pos" : v < 0 ? "neg" : "";
