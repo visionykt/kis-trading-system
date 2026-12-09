@@ -26,7 +26,8 @@ def env(monkeypatch):
 
 
 @pytest.fixture
-def client():
+def client(monkeypatch):
+    monkeypatch.setenv("KIS_ENV", "mock")  # 엔드포인트는 모의투자 서버에서만 열린다 (require_mock)
     app.dependency_overrides[auth.current_user] = lambda: {"username": "t"}
     yield TestClient(app)
     app.dependency_overrides.clear()
@@ -99,6 +100,18 @@ def test_endpoint_requires_login():
     with fake_post() as p:
         r = TestClient(app).post("/kis/order", json=body_of())
     assert r.status_code in (401, 403) and p.call_count == 0
+
+
+@pytest.mark.parametrize("env", [None, "real", "prod"])
+def test_endpoint_blocks_real_server(client, monkeypatch, env):
+    """KIS_ENV 가 mock 이 아니면(미설정 = 실전) KIS_ORDER_ENABLED=true 여도 주문이 나가지 않는다."""
+    if env is None:
+        monkeypatch.delenv("KIS_ENV")
+    else:
+        monkeypatch.setenv("KIS_ENV", env)
+    with fake_post() as p:
+        r = client.post("/kis/order", json=body_of())
+    assert r.status_code == 403 and p.call_count == 0
 
 
 def test_endpoint_ok(client):

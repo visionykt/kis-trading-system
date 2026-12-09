@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>모의투자 계좌</title>
+<style>
+  :root { --bg:#f4f4f1; --surface:#fcfcfb; --ink:#0b0b0b; --ink-2:#52514e; --muted:#8a8984; --line:#e6e5e0;
+          --accent:#2a78d6; --pos:#0ca30c; --neg:#d03b3b; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#111110; --surface:#1a1a19; --ink:#f0efec; --ink-2:#c3c2b7; --muted:#8f8e86; --line:#383835;
+            --accent:#3987e5; --pos:#3dbb3d; --neg:#e66767; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.5 system-ui,"Malgun Gothic",sans-serif; }
+  main { max-width:880px; margin:0 auto; padding:24px 16px 64px; }
+  h1 { font-size:22px; margin:0 0 4px; } .sub { color:var(--ink-2); margin:0 0 20px; }
+  .card { background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:14px; }
+  .card h2 { font-size:15px; margin:0 0 10px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  input, select { font:inherit; padding:7px 10px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--ink); }
+  button { font:inherit; padding:7px 14px; border:1px solid var(--ink); border-radius:8px; background:var(--surface); color:var(--ink); cursor:pointer; }
+  button.primary { background:var(--ink); color:var(--bg); }
+  table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+  th, td { text-align:left; padding:7px 8px; border-bottom:1px solid var(--line); }
+  th { color:var(--ink-2); font-weight:500; font-size:12px; }
+  td.n, th.n { text-align:right; }
+  .pos { color:var(--pos); } .neg { color:var(--neg); }
+  .muted { color:var(--muted); } .hidden { display:none; }
+  .badge { display:inline-block; padding:1px 8px; border-radius:99px; border:1px solid var(--line); font-size:12px; color:var(--ink-2); }
+  pre.out { background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:10px; margin:10px 0 0; white-space:pre-wrap; font-size:12px; }
+  .s403 { border-color:var(--neg); } .s200 { border-color:var(--pos); }
+</style>
+</head>
+<body>
+<main>
+  <h1>모의투자 계좌</h1>
+  <p class="sub">로그인한 사용자에게 연결된 계좌와 잔고만 보입니다. 권한 검사는 화면이 아니라 백엔드에서 합니다(타인 계좌 ID → 403). <a href="index.html">← 처음</a></p>
+
+  <section id="login" class="card">
+    <h2>로그인</h2>
+    <form class="row" id="loginForm">
+      <input id="u" placeholder="아이디" autocomplete="username" required>
+      <input id="p" type="password" placeholder="비밀번호" autocomplete="current-password" required>
+      <button class="primary">로그인</button>
+      <span id="loginMsg" class="muted"></span>
+    </form>
+  </section>
+
+  <div id="app" class="hidden">
+    <div class="card row" style="justify-content:space-between">
+      <div><b id="who"></b> <span id="role" class="badge"></span></div>
+      <button id="logout">로그아웃</button>
+    </div>
+
+    <section class="card">
+      <h2>내 계좌</h2>
+      <table><thead><tr><th>ID</th><th>계좌번호</th><th>이름</th><th></th></tr></thead><tbody id="accounts"></tbody></table>
+      <p id="noAcc" class="muted hidden">연결된 계좌가 없습니다. 관리자에게 연결을 요청하세요.</p>
+    </section>
+
+    <section class="card hidden" id="balanceCard">
+      <h2 id="balTitle">잔고</h2>
+      <div id="balSummary" class="row"></div>
+      <table style="margin-top:10px"><thead><tr><th>종목</th><th class="n">수량</th><th class="n">평균단가</th><th class="n">현재가</th><th class="n">손익</th><th class="n">수익률</th></tr></thead>
+        <tbody id="holdings"></tbody></table>
+    </section>
+
+    <section class="card">
+      <h2>권한 검증: 계좌 ID 직접 요청</h2>
+      <p class="muted" style="margin:0 0 8px">화면에 없는 다른 사람의 계좌 ID 를 직접 넣어 보세요. 백엔드가 403 으로 거부해야 합니다.</p>
+      <div class="row">
+        <input id="probeId" type="number" min="1" placeholder="계좌 ID" style="width:120px">
+        <select id="probeWhat"><option value="">계좌 정보</option><option value="/balance">잔고</option></select>
+        <button id="probe">요청</button>
+      </div>
+      <pre id="probeOut" class="out hidden"></pre>
+    </section>
+
+    <section class="card hidden" id="admin">
+      <h2>관리자: 사용자 · 계좌 연결</h2>
+      <table><thead><tr><th>ID</th><th>사용자</th><th>역할</th><th>연결된 계좌 ID</th></tr></thead><tbody id="users"></tbody></table>
+      <form class="row" id="newUser" style="margin-top:12px">
+        <input id="nu" placeholder="새 사용자 아이디" required pattern="[A-Za-z0-9_.\-]{3,50}">
+        <input id="np" type="password" placeholder="비밀번호 8자 이상" minlength="8" required autocomplete="new-password">
+        <button>사용자 추가</button>
+      </form>
+      <form class="row" id="newAcc" style="margin-top:8px">
+        <input id="na" placeholder="모의계좌 12345678-01" required pattern="\d{8}-\d{2}">
+        <input id="nn" placeholder="계좌 이름" required>
+        <button>계좌 등록</button>
+      </form>
+      <form class="row" id="link" style="margin-top:8px">
+        <input id="la" type="number" min="1" placeholder="계좌 ID" required style="width:110px">
+        <input id="lu" type="number" min="1" placeholder="사용자 ID" required style="width:110px">
+        <button>연결</button><button type="button" id="unlink">연결 해제</button>
+      </form>
+      <pre id="adminOut" class="out hidden"></pre>
+    </section>
+  </div>
+</main>
+<script>
+const API = "/api";
+const $ = id => document.getElementById(id);
+const won = v => (v ?? 0).toLocaleString("ko-KR");
+let token = sessionStorage.getItem("mts_token");
+
+async function api(path, opts = {}) {
+  const r = await fetch(API + path, { ...opts, headers: { "Content-Type": "application/json", ...(token ? { Authorization: "Bearer " + token } : {}) } });
+  let body; try { body = await r.json(); } catch { body = null; }
+  if (r.status === 401 && token) { logout(); }
+  return { status: r.status, body };
+}
+const msg = b => (b && b.detail && (b.detail.message || JSON.stringify(b.detail))) || JSON.stringify(b);
+function cell(tr, text, cls) { const td = tr.insertCell(); td.textContent = text; if (cls) td.className = cls; return td; }
+function show(el, status, body) { el.classList.remove("hidden", "s200", "s403"); el.classList.add(status < 300 ? "s200" : "s403"); el.textContent = `HTTP ${status}\n` + JSON.stringify(body, null, 2); }
+
+$("loginForm").onsubmit = async e => {
+  e.preventDefault();
+  const { status, body } = await api("/login", { method: "POST", body: JSON.stringify({ username: $("u").value, password: $("p").value }) });
+  $("p").value = "";
+  if (status !== 200) { $("loginMsg").textContent = msg(body); return; }
+  token = body.access_token; sessionStorage.setItem("mts_token", token); load();
+};
+function logout() { token = null; sessionStorage.removeItem("mts_token"); $("app").classList.add("hidden"); $("login").classList.remove("hidden"); }
+$("logout").onclick = logout;
+
+async function load() {
+  const me = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+  $("who").textContent = me.username; $("role").textContent = me.role;
+  $("login").classList.add("hidden"); $("app").classList.remove("hidden");
+  const { status, body } = await api("/accounts");
+  if (status !== 200) return;
+  const tb = $("accounts"); tb.innerHTML = "";
+  $("noAcc").classList.toggle("hidden", body.length > 0);
+  for (const a of body) {
+    const tr = tb.insertRow(); cell(tr, a.id); cell(tr, a.account_number); cell(tr, a.account_name);
+    const b = document.createElement("button"); b.textContent = "잔고"; b.onclick = () => balance(a); tr.insertCell().append(b);
+  }
+  $("admin").classList.toggle("hidden", me.role !== "admin");
+  if (me.role === "admin") loadUsers();
+}
+
+async function balance(a) {
+  $("balanceCard").classList.remove("hidden"); $("balTitle").textContent = `잔고 · ${a.account_name}`;
+  $("balSummary").textContent = "조회 중..."; $("holdings").innerHTML = "";
+  const { status, body } = await api(`/accounts/${a.id}/balance`);
+  if (status !== 200) { $("balSummary").textContent = `HTTP ${status} · ${msg(body)}`; return; }
+  const s = body.summary; $("balSummary").innerHTML = "";
+  for (const [k, v] of [["총평가", won(s.total_evaluation) + "원"], ["예수금", won(s.cash) + "원"], ["주식평가", won(s.stock_evaluation) + "원"], ["손익", won(s.profit_loss) + "원 (" + s.profit_rate + "%)"]]) {
+    const d = document.createElement("span"); d.className = "badge"; d.textContent = `${k} ${v}`; $("balSummary").append(d);
+  }
+  for (const h of body.holdings) {
+    const tr = $("holdings").insertRow(); const c = h.profit_loss > 0 ? "n pos" : h.profit_loss < 0 ? "n neg" : "n";
+    cell(tr, `${h.name} (${h.code})`); cell(tr, won(h.quantity), "n"); cell(tr, won(Math.round(h.avg_price)), "n");
+    cell(tr, won(h.price), "n"); cell(tr, won(h.profit_loss), c); cell(tr, h.profit_rate.toFixed(2) + "%", c);
+  }
+  if (!body.holdings.length) { const tr = $("holdings").insertRow(); cell(tr, "보유 종목 없음", "muted").colSpan = 6; }
+}
+
+$("probe").onclick = async () => {
+  const id = parseInt($("probeId").value, 10); if (!id) return;
+  const { status, body } = await api(`/accounts/${id}${$("probeWhat").value}`); show($("probeOut"), status, body);
+};
+
+async function loadUsers() {
+  const { status, body } = await api("/admin/users"); if (status !== 200) return;
+  const tb = $("users"); tb.innerHTML = "";
+  for (const u of body) { const tr = tb.insertRow(); cell(tr, u.id); cell(tr, u.username); cell(tr, u.role); cell(tr, u.account_ids.join(", ") || "-"); }
+}
+async function adminDo(path, method, payload) {
+  const { status, body } = await api(path, { method, ...(payload ? { body: JSON.stringify(payload) } : {}) });
+  show($("adminOut"), status, body); load();
+}
+$("newUser").onsubmit = e => { e.preventDefault(); adminDo("/admin/users", "POST", { username: $("nu").value, password: $("np").value }); $("np").value = ""; };
+$("newAcc").onsubmit = e => { e.preventDefault(); adminDo("/admin/accounts", "POST", { account_number: $("na").value, account_name: $("nn").value }); };
+$("link").onsubmit = e => { e.preventDefault(); adminDo(`/admin/accounts/${$("la").value}/users/${$("lu").value}`, "POST"); };
+$("unlink").onclick = () => adminDo(`/admin/accounts/${$("la").value}/users/${$("lu").value}`, "DELETE");
+
+if (token) load();
+</script>
+</body>
+</html>

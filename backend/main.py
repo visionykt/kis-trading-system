@@ -87,9 +87,31 @@ def kis_stock_price_legacy(code: str = Query("005930", pattern=r"^\d{6}$")):
     return kis.get_stock_price(code)
 
 
-@app.get("/kis/balance")
-def kis_balance(user: dict = Depends(auth.current_user)):
-    """환경변수(KIS_CANO/KIS_ACNT_PRDT_CD)에 설정된 계좌의 정규화된 잔고. 로그인 필요."""
+def require_mock():
+    """실전 서버 차단: KIS_ENV=mock 이 아니면 잔고·주문 API 를 열지 않는다 (KIS_ENV 미설정 = 실전 이므로 거부)."""
+    if not kis.is_mock():
+        raise HTTPException(status_code=403, detail={
+            "error": "Forbidden", "message": "모의투자 서버(KIS_ENV=mock)에서만 허용됩니다. 실전 계좌·키 사용 금지."})
+
+
+def _configured_account() -> str:
+    return f"{os.environ.get('KIS_CANO', '')}-{os.environ.get('KIS_ACNT_PRDT_CD', '')}"
+
+
+@app.get("/accounts/{account_id}/balance", dependencies=[Depends(require_mock)])
+def account_balance(account_id: int, user: dict = Depends(auth.current_user)):
+    """본인에게 연결된 계좌의 잔고 (admin 은 전체). 타인 계좌 ID 를 직접 넣으면 403."""
+    with db.connect() as conn:
+        acct = auth.load_account(conn, user, account_id)
+    if acct["account_number"] != _configured_account():
+        raise HTTPException(status_code=409, detail={
+            "error": "Conflict", "message": "이 서버에 앱키가 설정되지 않은 계좌라 잔고를 조회할 수 없습니다."})
+    return {"account": acct, **kis.get_balance()}
+
+
+@app.get("/kis/balance", dependencies=[Depends(require_mock)])
+def kis_balance(user: dict = Depends(auth.require_admin)):
+    """서버에 설정된 계좌(KIS_CANO/KIS_ACNT_PRDT_CD)의 잔고 — 관리자 전용. 일반 사용자는 /accounts/{id}/balance."""
     return kis.get_balance()
 
 
@@ -109,9 +131,9 @@ class OrderRequest(BaseModel):
         return self
 
 
-@app.post("/kis/order")
+@app.post("/kis/order", dependencies=[Depends(require_mock)])
 def kis_order(req: OrderRequest, user: dict = Depends(auth.current_user)):
-    """국내주식 현금 매수/매도 주문 (로그인 필요). 실전 모드에서는 실제 주문이 나간다.
+    """국내주식 현금 매수/매도 주문 (로그인 필요). 모의투자 서버(KIS_ENV=mock)에서만 열린다 (require_mock).
 
     KIS_ORDER_ENABLED=true 일 때만 동작한다 (기본 false, 호출 시점에 읽음).
     """

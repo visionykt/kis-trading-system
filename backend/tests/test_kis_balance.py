@@ -30,6 +30,7 @@ RAW = {
 def env(monkeypatch):
     for k, v in {"KIS_APP_KEY": "k", "KIS_APP_SECRET": "s", "KIS_CANO": "12345678", "KIS_ACNT_PRDT_CD": "01"}.items():
         monkeypatch.setenv(k, v)
+    monkeypatch.delenv("KIS_ENV", raising=False)  # 서버 .env(KIS_ENV=mock)를 읽은 셸에서 돌려도 기본=실전 가정이 유지되게
     monkeypatch.setattr(kis, "get_token", lambda: {"access_token": "tok"})
 
 
@@ -97,8 +98,9 @@ def test_endpoint_requires_login():
     assert TestClient(app).get("/kis/balance").status_code in (401, 403)
 
 
-def test_endpoint_ok_and_502():
-    app.dependency_overrides[auth.current_user] = lambda: {"username": "t"}
+def test_endpoint_ok_and_502(monkeypatch):
+    monkeypatch.setenv("KIS_ENV", "mock")
+    app.dependency_overrides[auth.current_user] = lambda: {"id": 1, "username": "admin", "role": "admin"}
     try:
         c = TestClient(app)
         with fake_get():
@@ -106,5 +108,28 @@ def test_endpoint_ok_and_502():
         assert r.status_code == 200 and r.json()["summary"]["total_evaluation"] == 1750000
         with fake_get({"rt_cd": "1", "msg1": "bad"}):
             assert c.get("/kis/balance").status_code == 502
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_endpoint_admin_only(monkeypatch):
+    """서버 계좌 잔고(/kis/balance)는 관리자 전용. 일반 사용자는 /accounts/{id}/balance 로 본인 계좌만 본다."""
+    monkeypatch.setenv("KIS_ENV", "mock")
+    app.dependency_overrides[auth.current_user] = lambda: {"id": 2, "username": "u", "role": "user"}
+    try:
+        with fake_get() as g:
+            r = TestClient(app).get("/kis/balance")
+        assert r.status_code == 403 and g.call_count == 0
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_endpoint_blocks_real_server(monkeypatch):
+    monkeypatch.delenv("KIS_ENV", raising=False)  # 미설정 = 실전
+    app.dependency_overrides[auth.current_user] = lambda: {"id": 1, "username": "admin", "role": "admin"}
+    try:
+        with fake_get() as g:
+            r = TestClient(app).get("/kis/balance")
+        assert r.status_code == 403 and g.call_count == 0
     finally:
         app.dependency_overrides.clear()
