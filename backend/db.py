@@ -135,6 +135,14 @@ CREATE TABLE IF NOT EXISTS trade_runs (
 );
 CREATE INDEX IF NOT EXISTS idx_trade_runs_started ON trade_runs (started_at DESC);
 
+-- 관리자 제어값 (auto_trade = on/off). 행이 없으면 기본값(on)
+CREATE TABLE IF NOT EXISTS app_settings (
+    key        VARCHAR(30) PRIMARY KEY,
+    value      TEXT NOT NULL,
+    updated_by VARCHAR(50),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 -- Telegram 알람 발송 이력 · 중복 방지. dedup_key 가 같으면 다시 보내지 않는다 (예: silent:2026-12-10:run42)
 CREATE TABLE IF NOT EXISTS alerts (
     id         SERIAL PRIMARY KEY,

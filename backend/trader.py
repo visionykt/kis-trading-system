@@ -24,6 +24,7 @@ import pandas as pd
 import alerts
 import db
 import kis
+import ops
 import orders
 import universe
 
@@ -32,6 +33,7 @@ TOP_K = int(os.environ.get("TRADE_TOP_K", "5"))
 BUDGET = int(os.environ.get("TRADE_BUDGET", "5000000"))     # 1회 매수 총액 상한 (원)
 BUY_AT = os.environ.get("TRADE_BUY_AT", "15:20")             # 종가 단일가(15:20~15:30)에 넣어 종가 체결에 가깝게
 FILL_WAIT = int(os.environ.get("TRADE_FILL_WAIT", "20"))     # 주문 후 체결 동기화까지 대기(초)
+PAUSED = "관리자가 자동 매수를 일시정지함"
 ORDER_PAUSE = 1.1                                            # 주문은 재시도하지 않으므로 한도에 여유를 둔다
 QUOTE_PAUSE = 0.55                                           # 모의투자 초당 2건 제한
 
@@ -164,6 +166,9 @@ def run_entry(trigger: str, dry_run: bool) -> int:
             if not is_trading_day(today):
                 finish_run(conn, rid, status="skipped", note="휴장일 (오늘 일봉 없음)")
                 return 0
+            if not dry_run and not ops.auto_trade_enabled(conn):
+                finish_run(conn, rid, status="skipped", note=PAUSED)
+                return 0
             panel = universe.load_panel()
             symbols = list(panel["close"].columns)
             snap, failed = snapshot(symbols)
@@ -183,7 +188,11 @@ def run_entry(trigger: str, dry_run: bool) -> int:
                 finish_run(conn, rid, status="skipped", signal_date=today, picks=size(picks, cash),
                            orders_planned=len(legs), note=(note + " dry-run (주문 안 함)").strip())
                 return 0
+            conn.commit()
             wait_until(BUY_AT)
+            if not ops.auto_trade_enabled(conn):  # 대기하는 동안 관리자가 멈췄을 수 있다
+                finish_run(conn, rid, status="skipped", signal_date=today, picks=size(picks, cash), orders_planned=len(legs), note=PAUSED)
+                return 0
             accepted, _ = place_all(conn, rid, account_id, legs, "buy")
             # 15:20 주문은 종가 단일가(15:30)에 체결될 수 있으므로 15:32 까지 기다린다
             deadline = max(now() + timedelta(seconds=60), now().replace(hour=15, minute=32, second=0, microsecond=0))

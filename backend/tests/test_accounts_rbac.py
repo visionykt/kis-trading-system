@@ -178,3 +178,12 @@ def test_own_account_order_goes_through_service(as_alice, orders_on):
     with patch("orders.place", return_value={"id": 1, "status": "accepted"}) as p:
         r = as_alice.post("/accounts/10/orders", json=BUY | {"tick_policy": "raw", "ref_price": 70_000})
     assert r.status_code == 201 and p.call_args.kwargs["tick_policy"] == "raw" and p.call_args.kwargs["user_id"] == ALICE["id"]
+
+
+@pytest.mark.parametrize("path,body", [("/ops/auto-trade", {"enabled": False}), ("/ops/check", None), ("/collection-status/run-now", None)])
+def test_ops_controls_admin_only(as_alice, path, body):
+    """운영 현황 페이지의 제어 버튼은 화면에서 숨기는 것과 별개로 백엔드가 막는다."""
+    assert as_alice.post(path, json=body).status_code == 403
+    app.dependency_overrides.clear()
+    assert as_alice.post(path, json=body).status_code == 401
+    assert as_alice.get("/ops/status").status_code == 401

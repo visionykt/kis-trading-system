@@ -21,6 +21,7 @@ import kis
 import mission02
 import mission03
 import mission07
+import ops
 import orders
 import universe
 
@@ -33,6 +34,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="KIS Data Mining API", lifespan=lifespan)
 app.include_router(auth.router)
+app.include_router(ops.router)
 # 같은 origin(nginx /api 프록시)으로 서빙하면 CORS 가 필요 없다. 프론트를 따로 배포할 때만 CORS_ORIGINS 에 도메인을 쉼표로 적는다.
 _cors = [o.strip() for o in os.environ.get("CORS_ORIGINS", "*").split(",") if o.strip()]
 app.add_middleware(CORSMiddleware, allow_origins=_cors, allow_methods=["*"], allow_headers=["*"])
