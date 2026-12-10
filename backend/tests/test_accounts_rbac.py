@@ -123,3 +123,58 @@ def test_account_number_format_validated():
         assert r.status_code == 422
     finally:
         app.dependency_overrides.clear()
+
+
+# ---------- Week 13 주문 엔드포인트도 같은 권한 규칙 ----------
+
+BUY = {"symbol": "005930", "side": "buy", "order_type": "limit", "quantity": 1, "price": 70_100}
+
+
+@pytest.fixture
+def orders_on(monkeypatch):
+    monkeypatch.setenv("KIS_ORDER_ENABLED", "true")
+
+
+@pytest.mark.parametrize("method,path,body", [
+    ("post", "/accounts/20/orders", BUY),
+    ("post", "/accounts/999/orders", BUY),
+    ("get", "/accounts/20/orders", None),
+    ("post", "/accounts/20/orders/1/revise", {"price": 70_000}),
+    ("post", "/accounts/20/orders/1/cancel", None),
+    ("post", "/accounts/20/orders/sync", None),
+    ("get", "/accounts/20/reconcile", None),
+    ("get", "/accounts/20/slippage", None),
+])
+def test_order_endpoints_other_account_403_without_kis_call(as_alice, orders_on, method, path, body):
+    with patch.object(kis, "place_order") as po, patch.object(kis, "revise_cancel_order") as rc, \
+         patch.object(kis, "inquire_daily_ccld") as ic, patch.object(kis, "get_balance") as gb:
+        r = getattr(as_alice, method)(path, **({"json": body} if body else {}))
+    assert r.status_code == 403
+    assert po.call_count == rc.call_count == ic.call_count == gb.call_count == 0
+
+
+def test_order_disabled_403(as_alice, monkeypatch):
+    monkeypatch.setenv("KIS_ORDER_ENABLED", "false")
+    with patch.object(kis, "place_order") as po:
+        assert as_alice.post("/accounts/10/orders", json=BUY).status_code == 403
+    assert po.call_count == 0
+
+
+def test_order_blocked_on_real_server(as_alice, orders_on, monkeypatch):
+    monkeypatch.setenv("KIS_ENV", "real")
+    with patch.object(kis, "place_order") as po:
+        assert as_alice.post("/accounts/10/orders", json=BUY).status_code == 403
+    assert po.call_count == 0
+
+
+def test_order_account_without_server_key_409(as_alice, orders_on, monkeypatch):
+    monkeypatch.setenv("KIS_CANO", "55555555")
+    with patch.object(kis, "place_order") as po:
+        assert as_alice.post("/accounts/10/orders", json=BUY).status_code == 409
+    assert po.call_count == 0
+
+
+def test_own_account_order_goes_through_service(as_alice, orders_on):
+    with patch("orders.place", return_value={"id": 1, "status": "accepted"}) as p:
+        r = as_alice.post("/accounts/10/orders", json=BUY | {"tick_policy": "raw", "ref_price": 70_000})
+    assert r.status_code == 201 and p.call_args.kwargs["tick_policy"] == "raw" and p.call_args.kwargs["user_id"] == ALICE["id"]

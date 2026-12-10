@@ -21,6 +21,7 @@ import kis
 import mission02
 import mission03
 import mission07
+import orders
 import universe
 
 
@@ -132,14 +133,110 @@ class OrderRequest(BaseModel):
 
 
 @app.post("/kis/order", dependencies=[Depends(require_mock)])
-def kis_order(req: OrderRequest, user: dict = Depends(auth.current_user)):
-    """국내주식 현금 매수/매도 주문 (로그인 필요). 모의투자 서버(KIS_ENV=mock)에서만 열린다 (require_mock).
+def kis_order(req: OrderRequest, user: dict = Depends(auth.require_admin)):
+    """서버 계좌로 직접 주문 — 관리자 전용 (일반 사용자는 /accounts/{id}/orders: 본인 계좌 검증 + DB 기록). 모의투자 서버(KIS_ENV=mock)에서만 열린다 (require_mock).
 
     KIS_ORDER_ENABLED=true 일 때만 동작한다 (기본 false, 호출 시점에 읽음).
     """
+    require_orders_enabled()
+    return kis.place_order(req.symbol, req.side, req.order_type, req.quantity, req.price)
+
+
+def require_orders_enabled():
     if os.environ.get("KIS_ORDER_ENABLED", "false").strip().lower() not in ("1", "true", "yes", "on"):
         raise HTTPException(status_code=403, detail="주문 기능이 비활성화되어 있습니다 (KIS_ORDER_ENABLED=false)")
-    return kis.place_order(req.symbol, req.side, req.order_type, req.quantity, req.price)
+
+
+def _own_trading_account(conn, user: dict, account_id: int) -> dict:
+    """RBAC(본인 계좌만, 타인 403) + 이 서버에 키가 있는 계좌인지(아니면 409)."""
+    acct = auth.load_account(conn, user, account_id)
+    if acct["account_number"] != _configured_account():
+        raise HTTPException(status_code=409, detail={
+            "error": "Conflict", "message": "이 서버에 앱키가 설정되지 않은 계좌라 주문할 수 없습니다."})
+    return acct
+
+
+class AccountOrderRequest(OrderRequest):
+    tick_policy: Literal["adjust", "raw"] = Field("adjust", description="adjust=호가 단위 보정, raw=그대로 전송(거부 재현용)")
+    ref_price: float | None = Field(None, gt=0, description="백테스트 가정 체결가 (슬리피지 비교)")
+
+
+class ReviseRequest(BaseModel):
+    price: int = Field(gt=0)
+    tick_policy: Literal["adjust", "raw"] = "adjust"
+
+
+def _order_in_account(conn, account_id: int, order_id: int) -> None:
+    o = orders.get_order(conn, order_id)
+    if o is None or o["account_id"] != account_id:  # 다른 계좌 주문 ID 를 섞어 넣어도 404
+        raise HTTPException(status_code=404, detail={"error": "Not Found", "message": "주문이 없습니다."})
+
+
+def _order_call(fn):
+    try:
+        return fn()
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail={"error": "Conflict", "message": str(e)})
+
+
+@app.post("/accounts/{account_id}/orders", status_code=201,
+          dependencies=[Depends(require_mock), Depends(require_orders_enabled)])
+def account_order(account_id: int, req: AccountOrderRequest, user: dict = Depends(auth.current_user)):
+    """본인 모의계좌 신규 주문. 전송 전 DB(paper_orders)에 기록하고 접수/거부 결과로 갱신한다."""
+    with db.connect() as conn:
+        _own_trading_account(conn, user, account_id)
+        return orders.place(conn, account_id=account_id, user_id=user["id"], symbol=req.symbol, side=req.side,
+                            order_type=req.order_type, quantity=req.quantity, price=req.price,
+                            tick_policy=req.tick_policy, ref_price=req.ref_price)
+
+
+@app.get("/accounts/{account_id}/orders")
+def account_orders(account_id: int, limit: int = Query(100, ge=1, le=500), user: dict = Depends(auth.current_user)):
+    with db.connect() as conn:
+        auth.load_account(conn, user, account_id)
+        return orders.list_orders(conn, account_id, limit)
+
+
+@app.post("/accounts/{account_id}/orders/{order_id}/revise", status_code=201,
+          dependencies=[Depends(require_mock), Depends(require_orders_enabled)])
+def account_order_revise(account_id: int, order_id: int, req: ReviseRequest, user: dict = Depends(auth.current_user)):
+    with db.connect() as conn:
+        _own_trading_account(conn, user, account_id)
+        _order_in_account(conn, account_id, order_id)
+        return _order_call(lambda: orders.revise(conn, order_id, req.price, user_id=user["id"], tick_policy=req.tick_policy))
+
+
+@app.post("/accounts/{account_id}/orders/{order_id}/cancel", status_code=201,
+          dependencies=[Depends(require_mock), Depends(require_orders_enabled)])
+def account_order_cancel(account_id: int, order_id: int, user: dict = Depends(auth.current_user)):
+    with db.connect() as conn:
+        _own_trading_account(conn, user, account_id)
+        _order_in_account(conn, account_id, order_id)
+        return _order_call(lambda: orders.cancel(conn, order_id, user_id=user["id"]))
+
+
+@app.post("/accounts/{account_id}/orders/sync", dependencies=[Depends(require_mock)])
+def account_orders_sync(account_id: int, day: str | None = Query(None, pattern=r"^\d{8}$"), user: dict = Depends(auth.current_user)):
+    """증권사 일별 주문체결 내역으로 체결수량·평균체결가·상태를 맞춘다."""
+    with db.connect() as conn:
+        _own_trading_account(conn, user, account_id)
+        return orders.sync_fills(conn, account_id, day)
+
+
+@app.get("/accounts/{account_id}/reconcile", dependencies=[Depends(require_mock)])
+def account_reconcile(account_id: int, user: dict = Depends(auth.current_user)):
+    """내부 포지션(체결 합계) vs 증권사 잔고 정합."""
+    with db.connect() as conn:
+        _own_trading_account(conn, user, account_id)
+        return orders.reconcile(conn, account_id)
+
+
+@app.get("/accounts/{account_id}/slippage")
+def account_slippage(account_id: int, user: dict = Depends(auth.current_user)):
+    """백테스트 가정 체결가 vs 실제 평균체결가 (bps, 불리하면 +)."""
+    with db.connect() as conn:
+        auth.load_account(conn, user, account_id)
+        return orders.slippage(conn, account_id)
 
 
 SYMBOL = Path(pattern=r"^\d{6}$", description="종목코드 6자리")

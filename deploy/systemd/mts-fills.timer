@@ -1,0 +1,9 @@
+[Unit]
+Description=Start KIS fill-notice listener before market open (Mon-Fri 08:50 KST)
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 08:50:00 Asia/Seoul
+Persistent=false
+
+[Install]
+WantedBy=timers.target

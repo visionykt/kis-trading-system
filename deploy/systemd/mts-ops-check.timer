@@ -1,0 +1,11 @@
+[Unit]
+Description=평일 09:20 · 15:45 · 16:40 KST 운영 검사 (청산 후 · 매수 후 · 수집 후)
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 09:20:00 Asia/Seoul
+OnCalendar=Mon..Fri *-*-* 15:45:00 Asia/Seoul
+OnCalendar=Mon..Fri *-*-* 16:40:00 Asia/Seoul
+Persistent=true
+
+[Install]
+WantedBy=timers.target

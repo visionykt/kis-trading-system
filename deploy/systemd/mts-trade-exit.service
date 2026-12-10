@@ -1,0 +1,15 @@
+[Unit]
+Description=mini_trading_system 자동 운전 exit (다음 거래일 시가 직후 모의 청산)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=@RUN_USER@
+WorkingDirectory=@APP_DIR@/backend
+EnvironmentFile=@APP_DIR@/.env
+ExecStart=@APP_DIR@/.venv/bin/python -u trader.py exit --trigger scheduled
+TimeoutStartSec=30min
+Nice=5
+MemoryMax=450M
+NoNewPrivileges=true

@@ -133,3 +133,13 @@ def test_endpoint_blocks_real_server(monkeypatch):
         assert r.status_code == 403 and g.call_count == 0
     finally:
         app.dependency_overrides.clear()
+
+
+@pytest.mark.parametrize("code", ["EGW00201", "EGW00215"])
+def test_rate_limit_retried(monkeypatch, code):
+    monkeypatch.setattr(kis.time, "sleep", lambda s: None)
+    limited, ok = MagicMock(status_code=500), MagicMock(status_code=200)
+    limited.json.return_value = {"rt_cd": "1", "msg_cd": code}
+    ok.json.return_value = RAW
+    with patch("kis.requests.get", side_effect=[limited, ok]) as g:
+        assert kis.get_balance()["holdings"] and g.call_count == 2

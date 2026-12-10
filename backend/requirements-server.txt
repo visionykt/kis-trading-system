@@ -12,3 +12,4 @@ bcrypt==5.0.0
 PyJWT==2.15.1
 numpy==2.5.3
 pydantic==2.13.5
+cryptography==51.0.1  # Week 13 KIS 실시간 체결통보(AES-256-CBC) 복호화

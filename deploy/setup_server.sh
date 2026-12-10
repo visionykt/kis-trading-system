@@ -48,14 +48,16 @@ sudo nginx -t
 sudo systemctl enable --now nginx
 sudo systemctl reload nginx
 
-say "6/6 systemd 서비스 + 평일 16:00 KST 타이머"
-for f in mts-api.service mts-collector.service mts-collector.timer; do
+say "6/6 systemd 서비스 + 타이머 (수집 16:00 · 체결통보 08:50 · 자동 운전 15:12/09:01 · 운영 검사)"
+UNITS="mts-api.service mts-collector.service mts-collector.timer mts-fills.service mts-fills.timer mts-trade-entry.service mts-trade-entry.timer mts-trade-exit.service mts-trade-exit.timer mts-ops-check.service mts-ops-check.timer"
+TIMERS="mts-collector.timer mts-fills.timer mts-trade-entry.timer mts-trade-exit.timer mts-ops-check.timer"
+for f in $UNITS; do
   sed -e "s|@APP_DIR@|$APP_DIR|g" -e "s|@RUN_USER@|$RUN_USER|g" "deploy/systemd/$f" | sudo tee "/etc/systemd/system/$f" >/dev/null
 done
 sudo systemctl daemon-reload
-sudo systemctl enable mts-api.service mts-collector.timer
+sudo systemctl enable mts-api.service $TIMERS
 sudo systemctl restart mts-api.service
-sudo systemctl start mts-collector.timer
+sudo systemctl start $TIMERS
 
 say "상태"
 sleep 3

@@ -1,0 +1,14 @@
+[Unit]
+Description=mini_trading_system 조용한 실패 검사 · Telegram 알람
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=@RUN_USER@
+WorkingDirectory=@APP_DIR@/backend
+EnvironmentFile=@APP_DIR@/.env
+ExecStart=@APP_DIR@/.venv/bin/python -u alerts.py
+TimeoutStartSec=5min
+MemoryMax=150M
+NoNewPrivileges=true

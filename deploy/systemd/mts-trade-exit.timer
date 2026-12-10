@@ -1,0 +1,11 @@
+[Unit]
+Description=평일 09:01 KST 자동 운전 exit
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 09:01:00 Asia/Seoul
+# 장 시간이 지난 뒤 놓친 실행을 보충하면 엉뚱한 시각에 주문이 나가므로 보충하지 않는다
+Persistent=false
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

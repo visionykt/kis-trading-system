@@ -28,7 +28,7 @@ def env(monkeypatch):
 @pytest.fixture
 def client(monkeypatch):
     monkeypatch.setenv("KIS_ENV", "mock")  # 엔드포인트는 모의투자 서버에서만 열린다 (require_mock)
-    app.dependency_overrides[auth.current_user] = lambda: {"username": "t"}
+    app.dependency_overrides[auth.current_user] = lambda: {"id": 1, "username": "t", "role": "admin"}
     yield TestClient(app)
     app.dependency_overrides.clear()
 
@@ -171,3 +171,15 @@ def test_disabled_returns_403_without_kis_call(client, monkeypatch, value):
 def test_disabled_still_requires_login(monkeypatch):
     monkeypatch.setenv("KIS_ORDER_ENABLED", "false")
     assert TestClient(app).post("/kis/order", json=body_of()).status_code in (401, 403)
+
+
+def test_endpoint_admin_only(monkeypatch):
+    """일반 사용자가 계좌 권한 검사를 우회해 서버 계좌로 주문하지 못한다."""
+    monkeypatch.setenv("KIS_ENV", "mock")
+    app.dependency_overrides[auth.current_user] = lambda: {"id": 2, "username": "u", "role": "user"}
+    try:
+        with fake_post() as p:
+            assert TestClient(app).post("/kis/order", json=body_of()).status_code == 403
+        assert p.call_count == 0
+    finally:
+        app.dependency_overrides.clear()

@@ -1,0 +1,15 @@
+[Unit]
+Description=mini_trading_system 자동 운전 entry (장 마감 전 Ridge Top-K 모의 매수)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=@RUN_USER@
+WorkingDirectory=@APP_DIR@/backend
+EnvironmentFile=@APP_DIR@/.env
+ExecStart=@APP_DIR@/.venv/bin/python -u trader.py entry --trigger scheduled
+TimeoutStartSec=30min
+Nice=5
+MemoryMax=450M
+NoNewPrivileges=true

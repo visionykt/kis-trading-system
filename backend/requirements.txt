@@ -13,3 +13,4 @@ joblib
 --extra-index-url https://download.pytorch.org/whl/cpu
 torch
 pytest
+cryptography==51.0.1

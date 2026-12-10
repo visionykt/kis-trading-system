@@ -1,0 +1,18 @@
+[Unit]
+Description=mini_trading_system KIS 실시간 체결통보 수신 (모의투자, 장중)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=@RUN_USER@
+WorkingDirectory=@APP_DIR@/backend
+EnvironmentFile=@APP_DIR@/.env
+# 08:50 시작 → 15:50(7시간) 에 스스로 종료. 끊기면 fill_listener 가 재접속하고, 프로세스가 죽으면 systemd 가 재시작
+ExecStart=@APP_DIR@/.venv/bin/python fill_listener.py --seconds 25200
+Restart=on-failure
+RestartSec=30
+RestartPreventExitStatus=2
+Nice=5
+MemoryMax=150M
+NoNewPrivileges=true
